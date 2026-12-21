@@ -1,0 +1,81 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 1. Checkout code
+        uses: actions/checkout@v4
+
+      - name: 2. Setup Node.js 22 (Capacitor 8 requires Node 22+)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 3. Setup Java 21 (Capacitor 8 requires JDK 21+)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: 4. Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: 5. Prepare Web Folder (www/index.html)
+        run: |
+          mkdir -p www
+          if [ -f "if_tracker.html" ]; then
+            cp if_tracker.html www/index.html
+          elif [ -f "index.html" ]; then
+            cp index.html www/index.html
+          else
+            FOUND=$(find . -maxdepth 2 -name "*.html" -not -path "./www/*" | head -n 1)
+            if [ -z "$FOUND" ]; then
+              echo "No HTML file found" >&2
+              exit 1
+            fi
+            cp "$FOUND" www/index.html
+          fi
+
+      - name: 6. Install Capacitor (pinned to major 8) and icon library
+        run: |
+          npm init -y
+          npm install @capacitor/core@8 @capacitor/cli@8 @capacitor/android@8 lucide
+
+      - name: 7. Bundle Tailwind + Lucide into the app (so it works offline)
+        run: |
+          cp node_modules/lucide/dist/umd/lucide.min.js www/lucide.min.js \
+            || cp node_modules/lucide/dist/umd/lucide.js www/lucide.min.js
+          curl -fsSL https://cdn.tailwindcss.com/3.4.17 -o www/tailwind.js
+          test "$(wc -c < www/tailwind.js)" -gt 100000
+          sed -i 's#src="https://cdn.tailwindcss.com"#src="tailwind.js"#; s#src="https://unpkg.com/lucide@latest"#src="lucide.min.js"#' www/index.html
+          if grep -q 'cdn.tailwindcss.com\|unpkg.com' www/index.html; then
+            echo "CDN script tags were not replaced" >&2
+            exit 1
+          fi
+
+      - name: 8. Init Capacitor and add Android
+        run: |
+          npx cap init "IF Dinner Tracker" "com.iftracker.dinner" --web-dir www
+          npx cap add android
+          npx cap sync android
+
+      - name: 9. Build Debug APK with Gradle
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: 10. Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: IF-Dinner-Tracker-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30

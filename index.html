@@ -1,0 +1,721 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IF Tracker - ติดตามรอบการทานอาหารเย็น</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Prompt for clean Thai typography -->
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Prompt', sans-serif;
+            background-color: #0f172a;
+            color: #f8fafc;
+            -webkit-tap-highlight-color: transparent;
+        }
+        /* Custom smooth transition for circular progress */
+        .progress-ring__circle {
+            transition: stroke-dashoffset 0.5s ease-in-out, stroke 0.5s ease-in-out;
+            transform: rotate(-90deg);
+            transform-origin: 50% 50%;
+        }
+        /* Subtle pulse for active fasting */
+        @keyframes pulse-glow {
+            0%, 100% { filter: drop-shadow(0 0 8px var(--glow-color, rgba(239, 68, 68, 0.3))); }
+            50% { filter: drop-shadow(0 0 20px var(--glow-color, rgba(239, 68, 68, 0.6))); }
+        }
+        .glow-active {
+            animation: pulse-glow 3s infinite;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-start p-4 sm:p-6 pb-12">
+
+    <!-- Main Container -->
+    <div class="w-full max-w-md flex flex-col gap-5">
+        
+        <!-- Header -->
+        <header class="flex items-center justify-between pt-2">
+            <div>
+                <h1 class="text-2xl font-bold tracking-tight text-white flex items-center gap-2">
+                    <i data-lucide="flame" class="w-6 h-6 text-amber-400"></i>
+                    IF Dinner Tracker
+                </h1>
+                <p class="text-xs text-slate-400 mt-0.5">เป้าหมายย่อยและเผาผลาญ 12 - 16 ชม. ข้ามวัน</p>
+            </div>
+            <div class="flex items-center gap-2">
+                <button id="notifBtn" class="p-2.5 bg-slate-800 hover:bg-slate-700 rounded-xl border border-slate-700 transition text-slate-300 relative" title="เปิด/ปิดการแจ้งเตือน 16 ชม.">
+                    <i data-lucide="bell-off" class="w-5 h-5" id="notifIcon"></i>
+                </button>
+                <button id="openSettingsBtn" class="p-2.5 bg-slate-800 hover:bg-slate-700 rounded-xl border border-slate-700 transition text-slate-300" title="ตั้งค่าเวลาทานอาหารเย็น">
+                    <i data-lucide="clock" class="w-5 h-5"></i>
+                </button>
+            </div>
+        </header>
+
+        <!-- Circular Progress Card -->
+        <div class="bg-slate-900/90 border border-slate-800 rounded-3xl p-6 flex flex-col items-center shadow-2xl relative overflow-hidden">
+            
+            <!-- Status Badge -->
+            <div id="statusBadge" class="px-4 py-1.5 rounded-full text-xs font-semibold mb-4 flex items-center gap-1.5 bg-slate-800 text-slate-300 border border-slate-700 transition-colors">
+                <span class="w-2 h-2 rounded-full bg-slate-400" id="statusDot"></span>
+                <span id="statusText">กำลังเตรียมพร้อม</span>
+            </div>
+
+            <!-- SVG Progress Ring -->
+            <div class="relative w-64 h-64 flex items-center justify-center">
+                <svg class="w-full h-full" viewBox="0 0 260 260">
+                    <!-- Gradient Definitions (Red -> Yellow -> Green) -->
+                    <defs>
+                        <linearGradient id="fastingGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                            <stop offset="0%" stop-color="#ef4444" />   <!-- แดง -->
+                            <stop offset="50%" stop-color="#eab308" />  <!-- เหลือง -->
+                            <stop offset="100%" stop-color="#22c55e" /> <!-- เขียว -->
+                        </linearGradient>
+                    </defs>
+                    <!-- Background Track -->
+                    <circle
+                        class="text-slate-800"
+                        stroke-width="16"
+                        stroke="currentColor"
+                        fill="transparent"
+                        r="112"
+                        cx="130"
+                        cy="130"
+                    />
+                    <!-- Progress Circle -->
+                    <circle
+                        id="progressCircle"
+                        class="progress-ring__circle glow-active"
+                        stroke-width="16"
+                        stroke-linecap="round"
+                        stroke="url(#fastingGradient)"
+                        fill="transparent"
+                        r="112"
+                        cx="130"
+                        cy="130"
+                    />
+                </svg>
+
+                <!-- Center Timer Info -->
+                <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
+                    <span class="text-xs text-slate-400 font-medium mb-1">ผ่านไปแล้ว</span>
+                    <div id="elapsedTime" class="text-4xl font-bold tracking-tight tabular-nums text-white">00:00:00</div>
+                    <div id="currentPhaseTitle" class="text-xs font-medium mt-2 px-3 py-1 rounded-lg bg-slate-800/80 text-slate-300 max-w-[170px] truncate">
+                        รอเริ่มจับเวลา
+                    </div>
+                </div>
+            </div>
+
+            <!-- Start & Target Time Info -->
+            <div class="w-full grid grid-cols-2 gap-3 mt-6 pt-5 border-t border-slate-800/80">
+                <div class="bg-slate-800/50 rounded-2xl p-3 text-center">
+                    <p class="text-[11px] text-slate-400 mb-0.5">เริ่มงด (มื้อเย็น)</p>
+                    <p id="startTimeDisplay" class="text-sm font-semibold text-white">--:--</p>
+                    <p id="startDateDisplay" class="text-[10px] text-slate-500">-</p>
+                </div>
+                <div class="bg-slate-800/50 rounded-2xl p-3 text-center">
+                    <p class="text-[11px] text-slate-400 mb-0.5">เป้าหมาย 16 ชม.</p>
+                    <p id="targetTimeDisplay" class="text-sm font-semibold text-emerald-400">--:--</p>
+                    <p id="targetDateDisplay" class="text-[10px] text-slate-500">-</p>
+                </div>
+            </div>
+
+            <!-- Action Buttons -->
+            <div class="w-full flex gap-2.5 mt-5">
+                <button id="toggleFastBtn" class="flex-1 py-3.5 rounded-2xl font-semibold text-sm flex items-center justify-center gap-2 transition active:scale-95 bg-emerald-500 hover:bg-emerald-600 text-slate-950 shadow-lg shadow-emerald-500/20">
+                    <i data-lucide="play" class="w-4 h-4 fill-current"></i>
+                    <span>เริ่มจับเวลามื้อเย็น</span>
+                </button>
+                <button id="calendarAlarmBtn" class="px-3.5 py-3.5 rounded-2xl font-medium text-xs bg-amber-500/15 hover:bg-amber-500/25 text-amber-400 border border-amber-500/30 transition active:scale-95 flex items-center justify-center gap-1.5" title="ตั้งปลุก 16 ชม. ลงปฏิทินมือถือ (ทำงานแม้ปิดแอพ)">
+                    <i data-lucide="calendar-plus" class="w-4 h-4"></i>
+                    <span class="hidden sm:inline">ปลุก 16 ชม.</span>
+                </button>
+                <button id="editStartBtn" class="px-3.5 py-3.5 rounded-2xl font-medium text-sm bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition active:scale-95 flex items-center justify-center">
+                    <i data-lucide="edit-3" class="w-4 h-4"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Color-Coded Milestones Bar (12 - 13 - 14 - 15 - 16 ชม.) -->
+        <div class="bg-slate-900/90 border border-slate-800 rounded-3xl p-5 shadow-xl">
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="text-sm font-semibold text-white flex items-center gap-2">
+                    <i data-lucide="bar-chart-3" class="w-4 h-4 text-slate-400"></i>
+                    ลำดับเป้าหมาย 12 - 16 ชม.
+                </h2>
+                <span class="text-[11px] text-slate-400">แดง → เหลือง → เขียว</span>
+            </div>
+
+            <!-- Gradient Bar Indicator -->
+            <div class="w-full grid grid-cols-5 gap-1.5 mb-5" id="bigColorBar">
+                <!-- Generated by JS with calculated clock times -->
+            </div>
+
+            <!-- Milestone Cards List -->
+            <div class="space-y-2.5" id="milestonesList">
+                <!-- Generated by JS -->
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Modal for Editing Start Time -->
+    <div id="timeModal" class="fixed inset-0 bg-black/70 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
+        <div class="bg-slate-900 border border-slate-700 rounded-3xl p-6 w-full max-w-sm shadow-2xl">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-lg font-bold text-white">ตั้งเวลาจบมื้อเย็น</h3>
+                <button id="closeModalBtn" class="text-slate-400 hover:text-white p-1">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <p class="text-xs text-slate-400 mb-4">เลือกวันและเวลาที่คุณทานอาหารเย็นเสร็จสิ้น ระบบจะคำนวณรอบข้ามวันให้อัตโนมัติ</p>
+            
+            <div class="mb-5">
+                <label class="block text-xs font-medium text-slate-300 mb-1.5">วันและเวลา</label>
+                <input type="datetime-local" id="customStartTimeInput" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:border-emerald-500">
+            </div>
+
+            <div class="flex gap-2">
+                <button id="setNowBtn" class="flex-1 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-medium transition">
+                    ใช้เวลาปัจจุบัน
+                </button>
+                <button id="saveTimeBtn" class="flex-1 py-2.5 bg-emerald-500 hover:bg-emerald-600 text-slate-950 rounded-xl text-xs font-bold transition">
+                    บันทึกเวลา
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 bg-slate-800 border border-slate-700 text-white text-xs px-4 py-2.5 rounded-full shadow-xl opacity-0 pointer-events-none transition-opacity duration-300 z-50 flex items-center gap-2 max-w-[90vw] text-center">
+        <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+        <span id="toastMsg">บันทึกเรียบร้อย</span>
+    </div>
+
+    <script>
+        // Initialize Lucide icons
+        lucide.createIcons();
+
+        // Configuration for the 5 key milestones (Red -> Orange -> Yellow -> Lime -> Green)
+        const MILESTONES = [
+            {
+                hour: 12,
+                stars: 1,
+                starText: "หนึ่งดาว",
+                colorClass: "bg-red-500",
+                borderClass: "border-red-500/40",
+                textClass: "text-red-400",
+                badgeBg: "bg-red-500/15",
+                hex: "#ef4444",
+                title: "ย่อยอาหารเสร็จสิ้น",
+                desc: "ระบบทางเดินอาหารพักตัว อินซูลินเริ่มลดลงสู่ระดับปกติ"
+            },
+            {
+                hour: 13,
+                stars: 2,
+                starText: "สองดาว",
+                colorClass: "bg-orange-500",
+                borderClass: "border-orange-500/40",
+                textClass: "text-orange-400",
+                badgeBg: "bg-orange-500/15",
+                hex: "#f97316",
+                title: "เริ่มเปลี่ยนแหล่งพลังงาน",
+                desc: "ดึงพลังงานสำรองจากตับ (ไกลโคเจน) ออกมาใช้"
+            },
+            {
+                hour: 14,
+                stars: 3,
+                starText: "สามดาว",
+                colorClass: "bg-yellow-400",
+                borderClass: "border-yellow-400/40",
+                textClass: "text-yellow-300",
+                badgeBg: "bg-yellow-400/15",
+                hex: "#eab308",
+                title: "เริ่มเผาผลาญไขมัน",
+                desc: "ร่างกายเข้าสู่โหมดสลายไขมันสะสม (Fat Burning) อ่อนๆ"
+            },
+            {
+                hour: 15,
+                stars: 4,
+                starText: "สี่ดาว",
+                colorClass: "bg-lime-400",
+                borderClass: "border-lime-400/40",
+                textClass: "text-lime-300",
+                badgeBg: "bg-lime-400/15",
+                hex: "#84cc16",
+                title: "เร่งการเผาผลาญ",
+                desc: "ไขมันถูกนำมาใช้มากขึ้น โกรทฮอร์โมนเริ่มหลั่ง"
+            },
+            {
+                hour: 16,
+                stars: 5,
+                starText: "ห้าดาว",
+                colorClass: "bg-emerald-500",
+                borderClass: "border-emerald-500/40",
+                textClass: "text-emerald-400",
+                badgeBg: "bg-emerald-500/15",
+                hex: "#22c55e",
+                title: "เป้าหมายสูงสุด (16 ชม.)",
+                desc: "เผาผลาญไขมันเต็มที่ และเริ่มกระตุ้นการซ่อมแซมเซลล์"
+            }
+        ];
+
+        const STORAGE_KEY = 'if_dinner_tracker_start';
+        const NOTIFIED_KEY = 'if_dinner_tracker_notified_16';
+        let startTime = null; // timestamp in ms
+        let timerInterval = null;
+        let selectedBreakfastHour = null;
+        let lastActualTimes = {}; // เก็บเวลาจริงของแต่ละช่องไว้แสดงตอนกดสิ้นสุด
+        let hasNotified16 = false;
+
+        // DOM Elements
+        const elapsedTimeEl = document.getElementById('elapsedTime');
+        const currentPhaseTitleEl = document.getElementById('currentPhaseTitle');
+        const statusTextEl = document.getElementById('statusText');
+        const statusDotEl = document.getElementById('statusDot');
+        const startTimeDisplayEl = document.getElementById('startTimeDisplay');
+        const startDateDisplayEl = document.getElementById('startDateDisplay');
+        const targetTimeDisplayEl = document.getElementById('targetTimeDisplay');
+        const targetDateDisplayEl = document.getElementById('targetDateDisplay');
+        const toggleFastBtn = document.getElementById('toggleFastBtn');
+        const calendarAlarmBtn = document.getElementById('calendarAlarmBtn');
+        const editStartBtn = document.getElementById('editStartBtn');
+        const openSettingsBtn = document.getElementById('openSettingsBtn');
+        const notifBtn = document.getElementById('notifBtn');
+        const notifIcon = document.getElementById('notifIcon');
+        const bigColorBarEl = document.getElementById('bigColorBar');
+        const milestonesListEl = document.getElementById('milestonesList');
+        const progressCircle = document.getElementById('progressCircle');
+        const timeModal = document.getElementById('timeModal');
+        const closeModalBtn = document.getElementById('closeModalBtn');
+        const customStartTimeInput = document.getElementById('customStartTimeInput');
+        const setNowBtn = document.getElementById('setNowBtn');
+        const saveTimeBtn = document.getElementById('saveTimeBtn');
+        const toastEl = document.getElementById('toast');
+        const toastMsgEl = document.getElementById('toastMsg');
+
+        // Progress Circle setup
+        const radius = progressCircle.r.baseVal.value;
+        const circumference = radius * 2 * Math.PI;
+        progressCircle.style.strokeDasharray = `${circumference} ${circumference}`;
+        progressCircle.style.strokeDashoffset = circumference;
+
+        // Update Notification Bell Icon
+        function updateNotifIcon() {
+            const granted = ('Notification' in window) && Notification.permission === 'granted';
+            if (granted) {
+                notifIcon.setAttribute('data-lucide', 'bell-ring');
+                notifBtn.className = "p-2.5 bg-emerald-500/20 hover:bg-emerald-500/30 rounded-xl border border-emerald-500/40 transition text-emerald-400 relative";
+            } else {
+                notifIcon.setAttribute('data-lucide', 'bell-off');
+                notifBtn.className = "p-2.5 bg-slate-800 hover:bg-slate-700 rounded-xl border border-slate-700 transition text-slate-300 relative";
+            }
+            lucide.createIcons();
+        }
+
+        // Send Notification + Sound + Vibration (Works on Web & APK WebView with notification permission)
+        function trigger16HourNotification() {
+            // 1. Speech & Vibrate
+            speakThai("ครบสิบหกชั่วโมงแล้วค่ะ ห้าดาว ยินดีด้วยค่ะ");
+            if (navigator.vibrate) {
+                navigator.vibrate([300, 150, 300, 150, 500]);
+            }
+
+            // 2. System Notification
+            if ('Notification' in window && Notification.permission === 'granted') {
+                try {
+                    new Notification('🎉 ครบ 16 ชม. แล้ว! (ห้าดาว)', {
+                        body: 'เผาผลาญไขมันเต็มที่แล้ว พร้อมทานมื้อแรกได้เลยครับ',
+                        vibrate: [200, 100, 200]
+                    });
+                } catch (e) {
+                    console.warn('Notification failed:', e);
+                }
+            }
+
+            showToast('🎉 ครบ 16 ชม. แล้ว! (ห้าดาว)');
+        }
+
+        // Download .ics Calendar Alarm for exact 16h mark (Works 100% offline/closed app on Android & APK)
+        function download16HourAlarm() {
+            if (!startTime) {
+                showToast('กรุณากดเริ่มจับเวลามื้อเย็นก่อนครับ');
+                return;
+            }
+            const targetMs = startTime + 16 * 3600000;
+            const startDateObj = new Date(targetMs);
+            const endDateObj = new Date(targetMs + 15 * 60000);
+
+            const toICSDate = (d) => d.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+            const icsContent = [
+                'BEGIN:VCALENDAR',
+                'VERSION:2.0',
+                'PRODID:-//IF Dinner Tracker//TH',
+                'BEGIN:VEVENT',
+                `UID:if16-${targetMs}@iftracker.local`,
+                `DTSTAMP:${toICSDate(new Date())}`,
+                `DTSTART:${toICSDate(startDateObj)}`,
+                `DTEND:${toICSDate(endDateObj)}`,
+                'SUMMARY:🎉 ครบ 16 ชม. IF (ห้าดาว)',
+                'DESCRIPTION:ครบรอบงดอาหารเย็น 16 ชั่วโมงแล้ว พร้อมทานมื้อแรกได้เลย!',
+                'BEGIN:VALARM',
+                'TRIGGER:PT0M',
+                'ACTION:DISPLAY',
+                'DESCRIPTION:ครบ 16 ชม. แล้ว!',
+                'END:VALARM',
+                'END:VEVENT',
+                'END:VCALENDAR'
+            ].join('\r\n');
+
+            const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'IF_16hr_Alarm.ics';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showToast('สร้างไฟล์แจ้งเตือน 16 ชม. แล้ว กดเปิดเพื่อเพิ่มลงปฏิทินมือถือ');
+        }
+
+        // Helper functions
+        function formatTime(date) {
+            return date.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', hour12: false });
+        }
+
+        function formatDate(date) {
+            return date.toLocaleDateString('th-TH', { day: 'numeric', month: 'short' });
+        }
+
+        function toDatetimeLocal(ts) {
+            const d = new Date(ts);
+            d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+            return d.toISOString().slice(0, 16);
+        }
+
+        function showToast(msg) {
+            toastMsgEl.textContent = msg;
+            toastEl.classList.remove('opacity-0', 'pointer-events-none');
+            setTimeout(() => {
+                toastEl.classList.add('opacity-0', 'pointer-events-none');
+            }, 3000);
+        }
+
+        function loadState() {
+            updateNotifIcon();
+            const saved = localStorage.getItem(STORAGE_KEY);
+            hasNotified16 = localStorage.getItem(NOTIFIED_KEY) === 'true';
+            if (saved) {
+                startTime = parseInt(saved, 10);
+                startTimer();
+            } else {
+                updateUI();
+            }
+        }
+
+        // Text-to-Speech helper for Thai star announcement
+        function speakThai(text) {
+            try {
+                if ('speechSynthesis' in window) {
+                    window.speechSynthesis.cancel();
+                    const utterance = new SpeechSynthesisUtterance(text);
+                    utterance.lang = 'th-TH';
+                    utterance.rate = 0.95;
+                    utterance.pitch = 1.05;
+                    window.speechSynthesis.speak(utterance);
+                }
+            } catch (err) {
+                console.warn('Speech synthesis error:', err);
+            }
+        }
+
+        function saveState(ts) {
+            startTime = ts;
+            if (ts) {
+                hasNotified16 = false;
+                localStorage.setItem(STORAGE_KEY, ts.toString());
+                localStorage.setItem(NOTIFIED_KEY, 'false');
+                startTimer();
+            } else {
+                hasNotified16 = false;
+                localStorage.removeItem(STORAGE_KEY);
+                localStorage.removeItem(NOTIFIED_KEY);
+                clearInterval(timerInterval);
+                timerInterval = null;
+                updateUI();
+            }
+        }
+
+        function startTimer() {
+            if (timerInterval) clearInterval(timerInterval);
+            updateUI();
+            timerInterval = setInterval(updateUI, 1000);
+        }
+
+        function getProgressColor(hours) {
+            if (hours >= 16) return '#22c55e'; // Green
+            if (hours >= 15) return '#84cc16'; // Lime
+            if (hours >= 14) return '#eab308'; // Yellow
+            if (hours >= 13) return '#f97316'; // Orange
+            return '#ef4444'; // Red
+        }
+
+        function renderMilestones(elapsedHours) {
+            bigColorBarEl.innerHTML = '';
+            milestonesListEl.innerHTML = '';
+
+            MILESTONES.forEach(m => {
+                const isReached = startTime && elapsedHours >= m.hour;
+                let shortTimeStr = '--:--';
+                let clockTimeStr = '';
+                if (startTime) {
+                    const mDate = new Date(startTime + m.hour * 3600000);
+                    shortTimeStr = formatTime(mDate);
+                    clockTimeStr = `${shortTimeStr} (${formatDate(mDate)})`;
+                    lastActualTimes[m.hour] = { short: shortTimeStr, full: clockTimeStr };
+                } else if (lastActualTimes[m.hour]) {
+                    shortTimeStr = lastActualTimes[m.hour].short;
+                    clockTimeStr = lastActualTimes[m.hour].full;
+                }
+
+                // 1. Render Big Color Bar Button with larger Clock Time & Star voice action
+                const isSelected = selectedBreakfastHour === m.hour;
+                const barItem = document.createElement('button');
+                barItem.type = 'button';
+                barItem.className = `flex flex-col items-center justify-center py-3.5 px-1 rounded-2xl border-2 transition-all active:scale-95 cursor-pointer text-center ${
+                    isSelected
+                        ? `${m.colorClass} border-white text-slate-950 ring-4 ring-white/90 shadow-2xl scale-[1.08] z-10`
+                        : isReached 
+                            ? `${m.colorClass} border-white/60 text-slate-950 shadow-lg scale-[1.02]` 
+                            : `${m.colorClass}/25 ${m.borderClass} text-white opacity-90 hover:opacity-100`
+                }`;
+                barItem.innerHTML = `
+                    <span class="text-[10px] font-medium opacity-90 leading-none mb-1">${m.hour} ชม.</span>
+                    <div class="px-1 py-1 rounded-lg text-[15px] sm:text-base font-extrabold tracking-tight tabular-nums w-full leading-none ${
+                        (isReached || isSelected) ? 'bg-black/20 text-slate-950' : 'bg-black/40 text-white'
+                    }">
+                        ${shortTimeStr}
+                    </div>
+                    <span class="text-[9px] mt-1.5 leading-none tracking-tighter ${
+                        (isReached || isSelected) ? 'text-slate-900 font-bold' : 'text-amber-300'
+                    }">${'★'.repeat(m.stars)}</span>
+                `;
+                barItem.addEventListener('click', () => {
+                    selectedBreakfastHour = m.hour;
+                    speakThai(m.starText);
+                    showToast(`ทานมื้อเช้าจริง ${m.hour} ชม. — ${m.starText} (${'★'.repeat(m.stars)})`);
+                    renderMilestones(elapsedHours);
+                });
+                bigColorBarEl.appendChild(barItem);
+
+                // 2. Render Detailed Milestone Card
+                const card = document.createElement('div');
+                card.className = `flex items-center gap-3 p-3 rounded-2xl border transition-all ${
+                    isReached 
+                        ? `${m.badgeBg} ${m.borderClass}` 
+                        : 'bg-slate-800/40 border-slate-800 opacity-75'
+                }`;
+
+                card.innerHTML = `
+                    <div class="w-11 h-11 rounded-xl flex flex-col items-center justify-center shrink-0 font-bold text-slate-950 ${
+                        isReached ? m.colorClass : 'bg-slate-700 text-slate-300'
+                    }">
+                        <span class="text-sm leading-none">${m.hour}</span>
+                        <span class="text-[9px] font-medium mt-0.5">ชม.</span>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <div class="flex items-center justify-between gap-2">
+                            <h3 class="text-xs font-semibold ${isReached ? m.textClass : 'text-slate-200'} truncate">
+                                ${m.title}
+                            </h3>
+                            ${isReached 
+                                ? `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-black/20 ${m.textClass} shrink-0">สำเร็จ</span>` 
+                                : `<span class="text-[10px] text-slate-400 shrink-0">${clockTimeStr || '-'}</span>`
+                            }
+                        </div>
+                        <p class="text-[11px] text-slate-400 mt-0.5 leading-snug">${m.desc}</p>
+                    </div>
+                `;
+                milestonesListEl.appendChild(card);
+            });
+        }
+
+        function updateUI() {
+            if (!startTime) {
+                elapsedTimeEl.textContent = "00:00:00";
+                currentPhaseTitleEl.textContent = "กดปุ่มเพื่อเริ่มนับรอบ";
+                currentPhaseTitleEl.className = "text-xs font-medium mt-2 px-3 py-1 rounded-lg bg-slate-800/80 text-slate-400";
+                statusTextEl.textContent = "ยังไม่ได้เริ่มจับเวลา";
+                statusDotEl.className = "w-2 h-2 rounded-full bg-slate-500";
+                startTimeDisplayEl.textContent = "--:--";
+                startDateDisplayEl.textContent = "-";
+                targetTimeDisplayEl.textContent = "--:--";
+                targetDateDisplayEl.textContent = "-";
+                progressCircle.style.strokeDashoffset = circumference;
+                progressCircle.style.setProperty('--glow-color', 'rgba(100, 116, 139, 0.2)');
+
+                toggleFastBtn.innerHTML = `<i data-lucide="play" class="w-4 h-4 fill-current"></i><span>เริ่มจับเวลามื้อเย็น</span>`;
+                toggleFastBtn.className = "flex-1 py-3.5 rounded-2xl font-semibold text-sm flex items-center justify-center gap-2 transition active:scale-95 bg-emerald-500 hover:bg-emerald-600 text-slate-950 shadow-lg shadow-emerald-500/20";
+                lucide.createIcons();
+                renderMilestones(0);
+                return;
+            }
+
+            const now = Date.now();
+            const diffMs = Math.max(0, now - startTime);
+            const totalSeconds = Math.floor(diffMs / 1000);
+            const hours = Math.floor(totalSeconds / 3600);
+            const minutes = Math.floor((totalSeconds % 3600) / 60);
+            const seconds = totalSeconds % 60;
+            const elapsedHoursFloat = diffMs / 3600000;
+
+            // Check & Fire 16-Hour Notification once
+            if (elapsedHoursFloat >= 16 && !hasNotified16) {
+                hasNotified16 = true;
+                localStorage.setItem(NOTIFIED_KEY, 'true');
+                trigger16HourNotification();
+            }
+
+            // Update Timer Text
+            const pad = (n) => n.toString().padStart(2, '0');
+            elapsedTimeEl.textContent = `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
+
+            // Update Start & Target Date/Time
+            const sDate = new Date(startTime);
+            const tDate = new Date(startTime + 16 * 3600000);
+            startTimeDisplayEl.textContent = formatTime(sDate);
+            startDateDisplayEl.textContent = formatDate(sDate);
+            targetTimeDisplayEl.textContent = formatTime(tDate);
+            targetDateDisplayEl.textContent = formatDate(tDate);
+
+            // Update Progress Ring (Max 16 hours)
+            const percent = Math.min(1, elapsedHoursFloat / 16);
+            const offset = circumference - percent * circumference;
+            progressCircle.style.strokeDashoffset = offset;
+
+            // Dynamic Glow Color (Red -> Yellow -> Green)
+            const activeHex = getProgressColor(elapsedHoursFloat);
+            progressCircle.style.setProperty('--glow-color', `${activeHex}66`);
+
+            // Update Status Badge & Current Phase
+            if (elapsedHoursFloat >= 16) {
+                statusTextEl.textContent = "ครบรอบ 16 ชม. แล้ว!";
+                statusDotEl.className = "w-2 h-2 rounded-full bg-emerald-400 animate-ping";
+                currentPhaseTitleEl.textContent = "เผาผลาญไขมันสูงสุด";
+                currentPhaseTitleEl.className = "text-xs font-semibold mt-2 px-3 py-1 rounded-lg bg-emerald-500/20 text-emerald-400";
+            } else if (elapsedHoursFloat >= 14) {
+                statusTextEl.textContent = "โซนเผาผลาญไขมัน (เหลือง-เขียว)";
+                statusDotEl.className = "w-2 h-2 rounded-full bg-yellow-400";
+                currentPhaseTitleEl.textContent = "กำลังสลายไขมันสะสม";
+                currentPhaseTitleEl.className = "text-xs font-semibold mt-2 px-3 py-1 rounded-lg bg-yellow-400/20 text-yellow-300";
+            } else if (elapsedHoursFloat >= 12) {
+                statusTextEl.textContent = "ย่อยอาหารเสร็จแล้ว (แดง-ส้ม)";
+                statusDotEl.className = "w-2 h-2 rounded-full bg-orange-400";
+                currentPhaseTitleEl.textContent = "เริ่มดึงพลังงานสำรอง";
+                currentPhaseTitleEl.className = "text-xs font-semibold mt-2 px-3 py-1 rounded-lg bg-orange-500/20 text-orange-400";
+            } else {
+                statusTextEl.textContent = "กำลังย่อยอาหาร (โซนสีแดง)";
+                statusDotEl.className = "w-2 h-2 rounded-full bg-red-500";
+                currentPhaseTitleEl.textContent = `อีก ${pad(11 - hours)}:${pad(59 - minutes)} ชม. ถึง 12 ชม.`;
+                currentPhaseTitleEl.className = "text-xs font-medium mt-2 px-3 py-1 rounded-lg bg-red-500/15 text-red-400";
+            }
+
+            // Update Action Button to "Stop/Finish Fasting"
+            toggleFastBtn.innerHTML = `<i data-lucide="square" class="w-4 h-4 fill-current"></i><span>สิ้นสุดการงด (เริ่มทานมื้อแรก)</span>`;
+            toggleFastBtn.className = "flex-1 py-3.5 rounded-2xl font-semibold text-sm flex items-center justify-center gap-2 transition active:scale-95 bg-red-500/15 hover:bg-red-500/25 text-red-400 border border-red-500/30";
+            lucide.createIcons();
+
+            renderMilestones(elapsedHoursFloat);
+        }
+
+        // Event Listeners
+        notifBtn.addEventListener('click', async () => {
+            if (!('Notification' in window)) {
+                showToast('เบราว์เซอร์/APK นี้ไม่รองรับ Notification แนะนำใช้ปุ่ม "ปลุก 16 ชม." แทนครับ');
+                return;
+            }
+            const perm = await Notification.requestPermission();
+            updateNotifIcon();
+            if (perm === 'granted') {
+                showToast('เปิดแจ้งเตือนครบ 16 ชม. เรียบร้อยแล้ว');
+            } else {
+                showToast('ไม่ได้รับสิทธิ์แจ้งเตือน แนะนำใช้ปุ่ม "ปลุก 16 ชม." ลงปฏิทิน');
+            }
+        });
+
+        calendarAlarmBtn.addEventListener('click', download16HourAlarm);
+
+        toggleFastBtn.addEventListener('click', () => {
+            if (startTime) {
+                const diffMs = Math.max(0, Date.now() - startTime);
+                const elapsedHours = diffMs / 3600000;
+
+                MILESTONES.forEach(m => {
+                    const mDate = new Date(startTime + m.hour * 3600000);
+                    lastActualTimes[m.hour] = {
+                        short: formatTime(mDate),
+                        full: `${formatTime(mDate)} (${formatDate(mDate)})`
+                    };
+                });
+
+                let targetMilestone = MILESTONES[0];
+                if (elapsedHours >= 16) targetMilestone = MILESTONES[4];
+                else if (elapsedHours >= 15) targetMilestone = MILESTONES[3];
+                else if (elapsedHours >= 14) targetMilestone = MILESTONES[2];
+                else if (elapsedHours >= 13) targetMilestone = MILESTONES[1];
+
+                selectedBreakfastHour = targetMilestone.hour;
+                speakThai(targetMilestone.starText);
+                saveState(null);
+                showToast(`สิ้นสุดที่เวลาจริง (${elapsedHours.toFixed(1)} ชม.) — ${targetMilestone.starText}`);
+            } else {
+                selectedBreakfastHour = null;
+                lastActualTimes = {};
+                saveState(Date.now());
+                showToast("เริ่มจับเวลามื้อเย็นเรียบร้อย");
+            }
+        });
+
+        function openModal() {
+            const initialTs = startTime || Date.now();
+            customStartTimeInput.value = toDatetimeLocal(initialTs);
+            timeModal.classList.remove('hidden');
+            timeModal.classList.add('flex');
+        }
+
+        function closeModal() {
+            timeModal.classList.add('hidden');
+            timeModal.classList.remove('flex');
+        }
+
+        openSettingsBtn.addEventListener('click', openModal);
+        editStartBtn.addEventListener('click', openModal);
+        closeModalBtn.addEventListener('click', closeModal);
+
+        setNowBtn.addEventListener('click', () => {
+            customStartTimeInput.value = toDatetimeLocal(Date.now());
+        });
+
+        saveTimeBtn.addEventListener('click', () => {
+            const val = customStartTimeInput.value;
+            if (!val) return;
+            const selectedTs = new Date(val).getTime();
+            saveState(selectedTs);
+            closeModal();
+            showToast("อัปเดตเวลาเริ่มมื้อเย็นแล้ว");
+        });
+
+        timeModal.addEventListener('click', (e) => {
+            if (e.target === timeModal) closeModal();
+        });
+
+        loadState();
+    </script>
+</body>
+</html>
